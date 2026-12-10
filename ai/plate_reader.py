@@ -1,5 +1,8 @@
+import re
+
 import cv2
 import easyocr
+import numpy as np
 from ultralytics import YOLO
 
 from plate_rules import clean_plate
@@ -9,6 +12,57 @@ detector = YOLO("models/plate_detector.pt")
 reader = easyocr.Reader(["en"], gpu=False)
 
 ALLOWED = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+CUTS = [0.0, 0.10]                 # without / with the left "IND" strip removed
+ANGLES = [0, -8, 8, -16, 16]       # tilt corrections to try
+TARGET_HEIGHT = 300                # resize every plate to this height
+
+
+def rotate(img, angle):
+    if angle == 0:
+        return img
+    h, w = img.shape[:2]
+    m = cv2.getRotationMatrix2D((w / 2, h / 2), angle, 1.0)
+    cos, sin = abs(m[0, 0]), abs(m[0, 1])
+    new_w = int(h * sin + w * cos)
+    new_h = int(h * cos + w * sin)
+    m[0, 2] += new_w / 2 - w / 2
+    m[1, 2] += new_h / 2 - h / 2
+    return cv2.warpAffine(img, m, (new_w, new_h), flags=cv2.INTER_CUBIC,
+                          borderMode=cv2.BORDER_REPLICATE)
+
+
+def prepare(crop, cut, angle):
+    """Make one cleaned-up version of the plate image for OCR."""
+    img = crop
+    if cut > 0:
+        img = img[:, int(img.shape[1] * cut):]
+
+    scale = TARGET_HEIGHT / img.shape[0]
+    interp = cv2.INTER_CUBIC if scale > 1 else cv2.INTER_AREA
+    img = cv2.resize(img, None, fx=scale, fy=scale, interpolation=interp)
+    img = rotate(img, angle)
+
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    if np.median(gray) < 100:          # dark plate with light letters -> flip it
+        gray = cv2.bitwise_not(gray)
+    return cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8)).apply(gray)
+
+
+def best_candidate(raw):
+    """Search the OCR text for the part that looks most like a real plate."""
+    text = re.sub(r"[^A-Z0-9]", "", raw.upper())
+    options = []
+    for size in (10, 9):
+        for i in range(len(text) - size + 1):
+            window = text[i:i + size]
+            result = clean_plate(window)
+            if result["valid"]:
+                changes = sum(a != b for a, b in zip(window, result["plate"]))
+                options.append((changes, -size, i, result["plate"]))
+    if options:
+        changes, _, _, plate = min(options)
+        return {"plate": plate, "valid": True, "changes": changes}
+    return {"plate": text, "valid": False, "changes": 0}
 
 
 def read_plate(image_path):
@@ -16,50 +70,51 @@ def read_plate(image_path):
     img = cv2.imread(image_path)
     if img is None:
         return {"plate": None, "valid": False, "confidence": 0.0,
-                "raw_text": "", "crop": None, "note": "could not open image"}
+                "raw_text": "", "crop": None, "variant": "", "note": "could not open image"}
 
     # Step 1: find the plate with YOLO (take the most confident one)
     detections = detector(img, conf=0.25, verbose=False)[0].boxes
     if len(detections) == 0:
         return {"plate": None, "valid": False, "confidence": 0.0,
-                "raw_text": "", "crop": None, "note": "no plate found"}
+                "raw_text": "", "crop": None, "variant": "", "note": "no plate found"}
 
-    best = max(detections, key=lambda b: float(b.conf[0]))
-    x1, y1, x2, y2 = map(int, best.xyxy[0])
+    top = max(detections, key=lambda b: float(b.conf[0]))
+    x1, y1, x2, y2 = map(int, top.xyxy[0])
     crop = img[y1:y2, x1:x2]
 
-    # Step 2: clean the crop (cut the IND strip, enlarge, boost contrast)
-    h, w = crop.shape[:2]
-    cleaned = crop[:, int(w * 0.10):]
-    cleaned = cv2.resize(cleaned, None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC)
-    gray = cv2.cvtColor(cleaned, cv2.COLOR_BGR2GRAY)
-    gray = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8)).apply(gray)
+    # Step 2: try several cleaned-up versions and keep the best read
+    best = None
+    for cut in CUTS:
+        for angle in ANGLES:
+            gray = prepare(crop, cut, angle)
+            results = reader.readtext(gray, allowlist=ALLOWED)
+            if not results:
+                continue
 
-    # Step 3: read the text with OCR
-    results = reader.readtext(gray, allowlist=ALLOWED)
-    if not results:
+            results = sorted(results, key=lambda r: np.mean([p[0] for p in r[0]]))
+            raw_text = "".join(text for _, text, _ in results)
+            confidence = sum(c for _, _, c in results) / len(results)
+            cand = best_candidate(raw_text)
+
+            score = (2 if cand["valid"] else 0) + confidence - 0.15 * cand["changes"]
+            if best is None or score > best["score"]:
+                best = {"score": score, "plate": cand["plate"], "valid": cand["valid"],
+                        "confidence": round(float(confidence), 2), "raw_text": raw_text,
+                        "variant": f"cut={cut}, angle={angle}"}
+
+    if best is None:
         return {"plate": None, "valid": False, "confidence": 0.0,
-                "raw_text": "", "crop": crop, "note": "OCR found no text"}
+                "raw_text": "", "crop": crop, "variant": "", "note": "OCR found no text"}
 
-    raw_text = "".join(text for _, text, _ in results)
-    confidence = sum(c for _, _, c in results) / len(results)
-
-    # Step 4: apply the Indian plate rules
-    checked = clean_plate(raw_text)
-
-    return {
-        "plate": checked["plate"],
-        "valid": checked["valid"],
-        "confidence": round(float(confidence), 2),
-        "raw_text": raw_text,
-        "crop": crop,
-        "note": checked["note"],
-    }
+    return {"plate": best["plate"], "valid": best["valid"],
+            "confidence": best["confidence"], "raw_text": best["raw_text"],
+            "crop": crop, "variant": best["variant"], "note": ""}
 
 
 if __name__ == "__main__":
-    result = read_plate("test_images/HSRP_36b2d5fb5d.jpeg")
+    result = read_plate("test_images/MH47BP8265.jpeg")
     print("Plate:      ", result["plate"])
     print("Valid:      ", result["valid"])
     print("Confidence: ", result["confidence"])
     print("Raw OCR:    ", result["raw_text"])
+    print("Best variant:", result["variant"])
