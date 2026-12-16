@@ -1,3 +1,4 @@
+import hashlib
 import math
 import os
 import sqlite3
@@ -76,16 +77,22 @@ tab_scan, tab_history, tab_vehicles = st.tabs(
 
 with tab_scan:
     action = st.radio("Gate action", ["ENTRY", "EXIT"], horizontal=True)
-    upload = st.file_uploader("Upload a vehicle photo", type=["jpg", "jpeg", "png", "webp"])
+    source = st.radio("Input source", ["Upload photo", "Live camera (webcam / phone camera)"],
+                      horizontal=True)
+    if source == "Upload photo":
+        upload = st.file_uploader("Upload a vehicle photo", type=["jpg", "jpeg", "png", "webp"])
+    else:
+        upload = st.camera_input("Point the camera at the number plate, then press Take Photo")
 
     if upload is not None:
-        if st.session_state.get("file_key") != upload.name:
-            suffix = os.path.splitext(upload.name)[1]
+        file_key = hashlib.md5(upload.getvalue()).hexdigest()
+        if st.session_state.get("file_key") != file_key:
+            suffix = os.path.splitext(upload.name)[1] or ".jpg"
             with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
                 tmp.write(upload.getbuffer())
             with st.spinner("AI is reading the plate..."):
                 st.session_state["result"] = read_plate(tmp.name)
-            st.session_state["file_key"] = upload.name
+            st.session_state["file_key"] = file_key
 
         result = st.session_state["result"]
         left, right = st.columns(2)
