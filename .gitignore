@@ -222,3 +222,6 @@ outputs/
 __pycache__/
 holdout_images/
 smartplate.db
+backend/uploads/*
+!backend/uploads/.gitkeep
+backend/smartplate.db
