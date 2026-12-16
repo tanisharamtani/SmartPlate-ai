@@ -220,3 +220,5 @@ __marimo__/
 .streamlit/secrets.toml
 outputs/
 __pycache__/
+holdout_images/
+smartplate.db
