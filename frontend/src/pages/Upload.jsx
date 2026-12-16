@@ -32,15 +32,15 @@ export default function Upload({ onDetect }) {
         onDragLeave={() => setDrag(false)}
         onDrop={(e) => { e.preventDefault(); setDrag(false); pick(e.dataTransfer.files[0]); }}
       >
-        <p><b>Photo yahan drop karo</b> ya click karke chuno</p>
-        <p>{file ? file.name : "JPG, PNG ya video"}</p>
+        <p><b>Drop a photo here</b>or click to browse</p>
+        <p>{file ? file.name : "JPG, PNG or video"}</p>
         <input ref={inputRef} type="file" accept="image/*,video/*" hidden
           onChange={(e) => pick(e.target.files[0])} />
       </div>
       {preview && <img className="preview" src={preview} alt="preview" />}
       {error && <div className="err">{error}</div>}
       <button className="btn" disabled={!file || busy} onClick={submit}>
-        {busy ? "Detect ho raha hai..." : "Detect number plate"}
+        {busy ? "Detecting..." : "Detect number plate"}
       </button>
     </div>
   );

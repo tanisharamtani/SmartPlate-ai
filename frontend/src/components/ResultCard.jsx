@@ -3,7 +3,7 @@ export default function ResultCard({ item }) {
     return (
       <div className="card">
         <h3>Detection Result</h3>
-        <div className="imgbox none">Abhi koi detection nahi. Upload page se photo daalo.</div>
+        <div className="imgbox none">No detections yet. Upload an image to get started.</div>
       </div>
     );
   }

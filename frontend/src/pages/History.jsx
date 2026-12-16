@@ -10,7 +10,7 @@ export default function History({ history, onView }) {
   return (
     <div className="card">
       <h3>Detection History</h3>
-      <input className="search" placeholder="Plate number search karo"
+      <input className="search" placeholder="Search by plate number"
         value={query} onChange={(e) => setQuery(e.target.value)} />
       <div style={{ height: 14 }} />
       <HistoryTable rows={rows} onView={onView} />

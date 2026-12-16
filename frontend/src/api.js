@@ -1,20 +1,25 @@
-// Backend ready hone par sirf is URL ko badalna hai
+// Backend URL. Change this if the backend runs on another machine.
 export const DEFAULT_API = "http://localhost:8000/api";
 
-// Backend se number plate detect karwata hai
-// Expected response: { plate: "DL 8C AX 7321", confidence: 0.96 }
-export async function detectPlate(apiUrl, file) {
-  const fd = new FormData();
-  fd.append("file", file);
-  const res = await fetch(`${apiUrl}/detect`, { method: "POST", body: fd });
-  if (!res.ok) throw new Error("Server error");
-  const data = await res.json();
-  return { plate: data.plate, conf: Math.round((data.confidence ?? 0) * 100) };
+async function request(apiUrl, path, options) {
+  const res = await fetch(`${apiUrl}${path}`, options);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || "Server error");
+  return data;
 }
 
-// Demo data (backend ready hone tak)
-export const demoHistory = [
-  { id: 1, time: "2026-12-10 10:24", plate: "DL 8C AX 7321", conf: 96, img: null },
-  { id: 2, time: "2026-12-10 09:12", plate: "UP 16 BK 4587", conf: 91, img: null },
-  { id: 3, time: "2026-12-09 17:36", plate: "HR 26 DV 9043", conf: 88, img: null },
-];
+// Check if the backend is running
+export const checkHealth = (apiUrl) => request(apiUrl, "/health");
+
+// Send an image to the backend and get the detected plate
+export function detectPlate(apiUrl, file) {
+  const fd = new FormData();
+  fd.append("file", file);
+  return request(apiUrl, "/detect", { method: "POST", body: fd });
+}
+
+// Load all saved detections
+export const fetchHistory = (apiUrl) => request(apiUrl, "/history");
+
+// Delete all saved detections
+export const clearHistory = (apiUrl) => request(apiUrl, "/history", { method: "DELETE" });

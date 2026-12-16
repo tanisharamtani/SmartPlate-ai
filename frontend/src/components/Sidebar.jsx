@@ -1,6 +1,6 @@
 const menu = ["Dashboard", "Upload", "History", "Settings"];
 
-export default function Sidebar({ page, setPage }) {
+export default function Sidebar({ page, setPage, onHome }) {
   return (
     <aside className="side">
       <h2>ANPR System</h2>
@@ -10,6 +10,7 @@ export default function Sidebar({ page, setPage }) {
           {m}
         </button>
       ))}
+      <button onClick={onHome}>← Back to Home</button>
     </aside>
   );
 }

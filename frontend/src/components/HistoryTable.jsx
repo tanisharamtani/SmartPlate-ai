@@ -16,7 +16,7 @@ export default function HistoryTable({ rows, onView }) {
         <tbody>
           {list.length === 0 && (
             <tr>
-              <td colSpan="5">Koi record nahi mila.</td>
+              <td colSpan="5">No records found.</td>
             </tr>
           )}
           {list.map((r, i) => (
